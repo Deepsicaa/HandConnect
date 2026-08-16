@@ -143,7 +143,16 @@
             transition: opacity 0.5s; max-width: 90vw;
         }
 
-@@ -142,70 +198,88 @@
+@@ -133,80 +189,106 @@
+            margin-bottom: 12px; font-size: 0.85rem; color: rgba(255,255,255,0.8);
+        }
+        .toggle-row input[type="checkbox"] {
+            width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer;
+        }
+
+        .action-btn {
+            width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--glass-border);
+            background: rgba(255,255,255,0.08); color: white; cursor: pointer; margin-top: 8px;
             font-size: 0.85rem; transition: background 0.2s ease;
         }
         .action-btn:hover { background: rgba(255,255,255,0.18); }
@@ -160,6 +169,13 @@
             backdrop-filter: blur(10px); transition: opacity 0.5s ease; text-align: center; padding: 20px;
         }
         #startOverlay p.tag { max-width: 480px; margin-bottom: 40px; color: #999; font-size: 0.95rem; line-height: 1.6; }
+        #startStatus {
+            min-height: 1.4em;
+            margin-top: 16px;
+            color: rgba(255,255,255,0.72);
+            font-size: 0.82rem;
+            letter-spacing: 0.4px;
+        }
 
         .start-btn {
             padding: 16px 40px; font-size: 1.2rem;
@@ -207,9 +223,11 @@
     <div id="startOverlay">
         <h1 style="margin-bottom: 20px; font-weight: 300; letter-spacing: 4px;">NEON AURA AR</h1>
         <p class="tag">A gesture-controlled light studio. Pinch to pop orbs and paint trails, make a fist, peace sign, rock sign or thumbs up to trigger effects, and bring two hands together for a supernova. Grant camera access to begin.</p>
+        <button class="start-btn" id="startBtn">Enter Experience</button>
         <h1 class="start-title">HANDCONNECT</h1>
         <p class="tag">A next-level gesture-controlled light reactor. Pinch to pop plasma orbs and paint liquid neon, throw signs to trigger audio-visual blasts, and bring two hands together for a supernova. Built as a Vercel-ready browser experience.</p>
-        <button class="start-btn" id="startBtn">Enter Experience</button>
+        <button class="start-btn" id="startBtn" type="button">Enter Experience</button>
+        <div id="startStatus" role="status" aria-live="polite"></div>
     </div>
 
     <div class="video-container">
@@ -234,7 +252,24 @@
         <div class="panel">
             <h4>Orb Catcher</h4>
             <div class="stat">Score <span class="val" id="ui-score">0</span></div>
-@@ -280,94 +354,110 @@ let currentHands = [];
+            <div class="stat">Combo <span class="val" id="ui-combo">x0</span></div>
+@@ -264,110 +346,131 @@ const videoElement = document.querySelector('.input_video');
+const bgCanvas = document.getElementById('bgCanvas');
+const drawCanvas = document.getElementById('drawCanvas');
+const mainCanvas = document.getElementById('mainCanvas');
+const bgCtx = bgCanvas.getContext('2d');
+const drawCtx = drawCanvas.getContext('2d');
+const ctx = mainCanvas.getContext('2d');
+
+let width = window.innerWidth;
+let height = window.innerHeight;
+
+let time = 0;
+let lastTime = performance.now();
+let framesThisSecond = 0;
+let lastFpsTime = performance.now();
+
+let currentHands = [];
 let handVelocities = 0;
 
 // Settings state
@@ -244,6 +279,8 @@ let matrixEnabled = true;
 let gameEnabled = true;
 let drawEnabled = false;
 let soundEnabled = true;
+let cameraReady = false;
+let experienceStarted = false;
 
 // Theme Config
 let currentTheme = 'Rainbow';
@@ -295,6 +332,9 @@ const uiGesture = document.getElementById('ui-gesture');
 const uiSpread = document.getElementById('ui-spread');
 const uiScore = document.getElementById('ui-score');
 const uiCombo = document.getElementById('ui-combo');
+const startOverlay = document.getElementById('startOverlay');
+const startBtn = document.getElementById('startBtn');
+const startStatus = document.getElementById('startStatus');
 
 /**
  * INITIALIZATION
@@ -345,7 +385,101 @@ trailSlider.addEventListener('input', () => {
     trailFade = trailSlider.value / 100;
     trailValLabel.innerText = trailSlider.value + '%';
 });
-@@ -467,50 +557,60 @@ function playSupernovaSound() {
+@@ -376,59 +479,90 @@ const sensSlider = document.getElementById('sensSlider');
+const sensValLabel = document.getElementById('sensValLabel');
+sensSlider.addEventListener('input', () => {
+    // Map 1-100 to a pinch threshold range 0.03 (precise) - 0.09 (easy)
+    pinchThreshold = 0.03 + (sensSlider.value / 100) * 0.06;
+    sensValLabel.innerText = sensSlider.value + '%';
+});
+// init from defaults
+pinchThreshold = 0.03 + (sensSlider.value / 100) * 0.06;
+trailFade = trailSlider.value / 100;
+
+document.getElementById('toggleMatrix').addEventListener('change', (e) => matrixEnabled = e.target.checked);
+document.getElementById('toggleGame').addEventListener('change', (e) => gameEnabled = e.target.checked);
+document.getElementById('toggleDraw').addEventListener('change', (e) => drawEnabled = e.target.checked);
+document.getElementById('toggleSound').addEventListener('change', (e) => {
+    soundEnabled = e.target.checked;
+    if (humGain && audioCtx) humGain.gain.setTargetAtTime(soundEnabled ? humGain.gain.value : 0, audioCtx.currentTime, 0.1);
+});
+
+document.getElementById('clearBtn').addEventListener('click', () => {
+    drawCtx.clearRect(0, 0, width, height);
+});
+
+document.getElementById('captureBtn').addEventListener('click', captureScreenshot);
+
+// Start button
+document.getElementById('startBtn').addEventListener('click', () => {
+    document.getElementById('startOverlay').classList.add('hidden');
+function setStartStatus(message) {
+    startStatus.innerText = message;
+}
+
+function revealExperience() {
+    startOverlay.classList.add('hidden');
+    document.getElementById('hud').classList.remove('hidden');
+    document.getElementById('themes').classList.remove('hidden');
+    gearBtn.classList.remove('hidden');
+}
+
+function launchDemoPulse() {
+    const center = { x: width / 2, y: height / 2 };
+    createShockwave(center, themes[currentTheme](time, 1, 1));
+    for (let i = 0; i < 90; i++) createParticles(center, themes[currentTheme](time, i, 90), 1);
+}
+
+startBtn.addEventListener('click', async () => {
+    if (experienceStarted) return;
+    experienceStarted = true;
+    startBtn.disabled = true;
+    startBtn.innerText = 'Booting...';
+    setStartStatus('Starting visual engine and requesting camera access...');
+
+    initAudio();
+    initMediaPipe();
+    spawnOrb(); spawnOrb(); spawnOrb();
+    requestAnimationFrame(renderLoop);
+    launchDemoPulse();
+
+    try {
+        await initMediaPipe();
+        cameraReady = true;
+        setStartStatus('Camera online. Entering experience...');
+        revealExperience();
+    } catch (error) {
+        console.error('Camera startup failed', error);
+        setStartStatus('Camera could not start, so HandConnect is entering visual demo mode.');
+        uiGesture.innerText = 'Demo Mode';
+        setTimeout(revealExperience, 650);
+    }
+});
+
+/**
+ * AUDIO ENGINE
+ */
+function initAudio() {
+    try {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        humOsc = audioCtx.createOscillator();
+        humGain = audioCtx.createGain();
+        humOsc.type = 'sine';
+        humOsc.frequency.value = 100;
+        humGain.gain.value = 0;
+        humOsc.connect(humGain);
+        humGain.connect(audioCtx.destination);
+        humOsc.start();
+    } catch(e) {
+        console.error("Web Audio API failed", e);
+    }
+}
+
+function playTone({freq=440, type='sine', duration=0.15, gain=0.3, sweepTo=null}) {
+    if (!audioCtx || !soundEnabled) return;
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+@@ -467,50 +601,60 @@ function playSupernovaSound() {
 
 function updateHum(activeHands) {
     if (!audioCtx || !humGain) return;
@@ -406,7 +540,7 @@ function classifyGesture(hand) {
     if (!indexExt && !middleExt && !ringExt && !pinkyExt && !thumbExt) return 'Fist';
     if (indexExt && middleExt && ringExt && pinkyExt) return 'Open Palm';
     if (indexExt && middleExt && !ringExt && !pinkyExt) return 'Peace';
-@@ -666,107 +766,158 @@ function checkOrbPop(pos) {
+@@ -666,107 +810,158 @@ function checkOrbPop(pos) {
         const o = orbs[i];
         if (getDist(pos, { x: o.x, y: o.y }) < o.r + 14) {
             const now = performance.now();
@@ -568,3 +702,84 @@ function updatePhysics() {
 function captureScreenshot() {
     const off = document.createElement('canvas');
     off.width = width; off.height = height;
+@@ -893,70 +1088,76 @@ function renderLoop(timestamp) {
+                ctx.translate(cx, cy);
+                ctx.rotate(time * 0.5);
+                ctx.beginPath();
+                for (let i=0; i<10; i++) {
+                    const t1 = { x: allTips[i].x - cx, y: allTips[i].y - cy };
+                    const t2 = { x: allTips[(i+3)%10].x - cx, y: allTips[(i+3)%10].y - cy };
+                    ctx.moveTo(t1.x, t1.y);
+                    ctx.lineTo(t2.x, t2.y);
+                }
+                ctx.strokeStyle = `rgba(255, 255, 255, 0.2)`;
+                ctx.lineWidth = 1;
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        detectGestures();
+    }
+
+    ctx.globalCompositeOperation = 'source-over';
+}
+
+/**
+ * MEDIAPIPE INITIALIZATION
+ */
+function initMediaPipe() {
+async function initMediaPipe() {
+    if (!window.Hands || !window.Camera || !window.drawConnectors || !window.HAND_CONNECTIONS) {
+        throw new Error('MediaPipe assets are not available yet.');
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error('Camera API is unavailable in this browser.');
+    }
+
+    const hands = new Hands({locateFile: (file) => {
+        return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+    }});
+
+    hands.setOptions({
+        maxNumHands: 2,
+        modelComplexity: 1,
+        minDetectionConfidence: 0.7,
+        minTrackingConfidence: 0.7
+    });
+
+    hands.onResults((results) => {
+        if (!audioCtx) return;
+
+        uiHands.innerText = results.multiHandLandmarks ? results.multiHandLandmarks.length : 0;
+
+        if (currentHands.length > 0 && results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+            let vSum = 0;
+            const oldP = currentHands[0][8];
+            const newP = results.multiHandLandmarks[0][8];
+            if (oldP && newP) {
+                vSum += getDist(oldP, newP);
+                handVelocities = vSum;
+            }
+        } else {
+            handVelocities = 0;
+        }
+
+        currentHands = results.multiHandLandmarks || [];
+        updateHum(currentHands);
+    });
+
+    const camera = new Camera(videoElement, {
+        onFrame: async () => { await hands.send({image: videoElement}); },
+        width: 1280,
+        height: 720,
+        facingMode: 'user'
+        height: 720
+    });
+
+    camera.start();
+    await camera.start();
+}
+</script>
+</body>
+</html>
