@@ -4,13 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Neon Aura AR — Gesture Studio</title>
-    <meta name="description" content="A Vercel-ready gesture-controlled AR light studio with volumetric neon textures, particle storms, and MediaPipe hand tracking.">
 
     <!-- MediaPipe Hands CDN -->
     <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <meta name="description" content="A Vercel-ready gesture-controlled AR light studio with volumetric neon textures, particle storms, and MediaPipe hand tracking.">
 
     <style>
         :root {
@@ -143,7 +143,7 @@
             transition: opacity 0.5s; max-width: 90vw;
         }
 
-@@ -133,80 +189,106 @@
+@@ -133,80 +183,106 @@
             margin-bottom: 12px; font-size: 0.85rem; color: rgba(255,255,255,0.8);
         }
         .toggle-row input[type="checkbox"] {
@@ -253,7 +253,7 @@
             <h4>Orb Catcher</h4>
             <div class="stat">Score <span class="val" id="ui-score">0</span></div>
             <div class="stat">Combo <span class="val" id="ui-combo">x0</span></div>
-@@ -264,110 +346,131 @@ const videoElement = document.querySelector('.input_video');
+@@ -264,110 +340,132 @@ const videoElement = document.querySelector('.input_video');
 const bgCanvas = document.getElementById('bgCanvas');
 const drawCanvas = document.getElementById('drawCanvas');
 const mainCanvas = document.getElementById('mainCanvas');
@@ -281,6 +281,7 @@ let drawEnabled = false;
 let soundEnabled = true;
 let cameraReady = false;
 let experienceStarted = false;
+let mediaPipeAssetsPromise = null;
 
 // Theme Config
 let currentTheme = 'Rainbow';
@@ -385,7 +386,7 @@ trailSlider.addEventListener('input', () => {
     trailFade = trailSlider.value / 100;
     trailValLabel.innerText = trailSlider.value + '%';
 });
-@@ -376,59 +479,90 @@ const sensSlider = document.getElementById('sensSlider');
+@@ -376,59 +474,124 @@ const sensSlider = document.getElementById('sensSlider');
 const sensValLabel = document.getElementById('sensValLabel');
 sensSlider.addEventListener('input', () => {
     // Map 1-100 to a pinch threshold range 0.03 (precise) - 0.09 (easy)
@@ -428,6 +429,40 @@ function launchDemoPulse() {
     const center = { x: width / 2, y: height / 2 };
     createShockwave(center, themes[currentTheme](time, 1, 1));
     for (let i = 0; i < 90; i++) createParticles(center, themes[currentTheme](time, i, 90), 1);
+}
+
+function loadScript(src) {
+    return new Promise((resolve, reject) => {
+        const existing = document.querySelector(`script[src="${src}"]`);
+        if (existing) {
+            existing.addEventListener('load', resolve, { once: true });
+            existing.addEventListener('error', reject, { once: true });
+            if (existing.dataset.loaded === 'true') resolve();
+            return;
+        }
+
+        const script = document.createElement('script');
+        script.src = src;
+        script.crossOrigin = 'anonymous';
+        script.async = false;
+        script.onload = () => {
+            script.dataset.loaded = 'true';
+            resolve();
+        };
+        script.onerror = () => reject(new Error(`Failed to load ${src}`));
+        document.head.appendChild(script);
+    });
+}
+
+function loadMediaPipeAssets() {
+    if (!mediaPipeAssetsPromise) {
+        const base = 'https://cdn.jsdelivr.net/npm/@mediapipe';
+        mediaPipeAssetsPromise = Promise.resolve()
+            .then(() => loadScript(`${base}/camera_utils/camera_utils.js`))
+            .then(() => loadScript(`${base}/drawing_utils/drawing_utils.js`))
+            .then(() => loadScript(`${base}/hands/hands.js`));
+    }
+    return mediaPipeAssetsPromise;
 }
 
 startBtn.addEventListener('click', async () => {
@@ -479,7 +514,7 @@ function playTone({freq=440, type='sine', duration=0.15, gain=0.3, sweepTo=null}
     if (!audioCtx || !soundEnabled) return;
     const osc = audioCtx.createOscillator();
     const g = audioCtx.createGain();
-@@ -467,50 +601,60 @@ function playSupernovaSound() {
+@@ -467,50 +630,60 @@ function playSupernovaSound() {
 
 function updateHum(activeHands) {
     if (!audioCtx || !humGain) return;
@@ -540,7 +575,7 @@ function classifyGesture(hand) {
     if (!indexExt && !middleExt && !ringExt && !pinkyExt && !thumbExt) return 'Fist';
     if (indexExt && middleExt && ringExt && pinkyExt) return 'Open Palm';
     if (indexExt && middleExt && !ringExt && !pinkyExt) return 'Peace';
-@@ -666,107 +810,158 @@ function checkOrbPop(pos) {
+@@ -666,107 +839,158 @@ function checkOrbPop(pos) {
         const o = orbs[i];
         if (getDist(pos, { x: o.x, y: o.y }) < o.r + 14) {
             const now = performance.now();
@@ -702,7 +737,7 @@ function updatePhysics() {
 function captureScreenshot() {
     const off = document.createElement('canvas');
     off.width = width; off.height = height;
-@@ -893,70 +1088,76 @@ function renderLoop(timestamp) {
+@@ -893,70 +1117,81 @@ function renderLoop(timestamp) {
                 ctx.translate(cx, cy);
                 ctx.rotate(time * 0.5);
                 ctx.beginPath();
@@ -730,12 +765,17 @@ function captureScreenshot() {
  */
 function initMediaPipe() {
 async function initMediaPipe() {
+    setStartStatus('Loading hand-tracking engine...');
+    await loadMediaPipeAssets();
+
     if (!window.Hands || !window.Camera || !window.drawConnectors || !window.HAND_CONNECTIONS) {
         throw new Error('MediaPipe assets are not available yet.');
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         throw new Error('Camera API is unavailable in this browser.');
     }
+
+    setStartStatus('Requesting camera permission...');
 
     const hands = new Hands({locateFile: (file) => {
         return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
