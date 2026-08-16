@@ -368,7 +368,8 @@ gearBtn.addEventListener('click', () => settingsPanel.classList.toggle('open'));
 const trailSlider = document.getElementById('trailSlider');
 const trailValLabel = document.getElementById('trailValLabel');
 trailSlider.addEventListener('input', () => {
-    trailFade = trailSlider.value / 100;
+    const persistence = trailSlider.value / 100;
+    trailFade = 1 - persistence; // internal: higher = fades faster
     trailValLabel.innerText = trailSlider.value + '%';
 });
 
@@ -381,7 +382,7 @@ sensSlider.addEventListener('input', () => {
 });
 // init from defaults
 pinchThreshold = 0.03 + (sensSlider.value / 100) * 0.06;
-trailFade = trailSlider.value / 100;
+trailFade = 1 - (trailSlider.value / 100);
 
 document.getElementById('toggleMatrix').addEventListener('change', (e) => matrixEnabled = e.target.checked);
 document.getElementById('toggleGame').addEventListener('change', (e) => gameEnabled = e.target.checked);
